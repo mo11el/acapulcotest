@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Acapulco — Behavior Infrastructure for AI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Mono:wght@300;400;500&family=Syne:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; cursor: none; }
+
+  :root {
+    --bg: #080810;
+    --fg: #f0eeff;
+    --fg-dim: rgba(240,238,255,0.55);
+    --fg-muted: rgba(240,238,255,0.3);
+    --accent-blue: #4a6cf7;
+    --accent-orange: #e8944a;
+    --accent-purple: #b57cf0;
+    --card-bg: rgba(12,11,24,0.72);
+    --border: rgba(255,255,255,0.1);
+  }
+
+  html, body {
+    width: 100%; height: 100%;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: 'Syne', sans-serif;
+    overflow: hidden;
+  }
+
+  /* ── GRAIN ─────────────────────────────── */
+  #grain {
+    pointer-events: none;
+    position: fixed; inset: 0; z-index: 999;
+    opacity: 0.055;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 400 400' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    mix-blend-mode: overlay;
+  }
+
+  /* ── SHADER BG ──────────────────────────── */
+  #shader-canvas {
+    position: fixed; inset: 0; z-index: 0;
+    width: 100%; height: 100%;
+  }
+
+  /* ── FLUID-GLASS CURSOR ─────────────────── */
+  #cursor-outer, #cursor-inner {
+    pointer-events: none;
+    position: fixed; top: 0; left: 0;
+    z-index: 1000;
+    will-change: transform;
+    mix-blend-mode: difference;
+  }
+  #cursor-outer div {
+    width: 40px; height: 40px;
+    border: 1.5px solid rgba(255,255,255,0.9);
+    border-radius: 50%;
+    backdrop-filter: blur(4px) saturate(1.4);
+    background: rgba(255,255,255,0.04);
+    transition: transform 0.25s cubic-bezier(.22,1,.36,1), opacity 0.2s;
+  }
+  #cursor-inner div {
+    width: 6px; height: 6px;
+    background: white;
+    border-radius: 50%;
+  }
+  body.cursor-hover #cursor-outer div { transform: scale(1.6); background: rgba(255,255,255,0.08); }
+  body.cursor-hover #cursor-inner div { transform: scale(0.4); }
+
+  /* ── NAV ────────────────────────────────── */
+  nav {
+    position: fixed; top: 0; left: 0; right: 0;
+    z-index: 50;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 1.5rem 3rem;
+    transition: opacity 0.8s;
+  }
+  nav.hidden-nav { opacity: 0; pointer-events: none; }
+  .nav-logo {
+    display: flex; align-items: center; gap: 0.75rem;
+    font-family: 'DM Serif Display', serif;
+    font-size: 1.35rem; letter-spacing: -0.01em;
+    color: var(--fg);
+  }
+  .nav-logo-mark {
+    width: 36px; height: 36px; border-radius: 10px;
+    background: rgba(255,255,255,0.1);
+    border: 1px solid rgba(255,255,255,0.15);
+    backdrop-filter: blur(12px);
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'DM Serif Display', serif;
+    font-size: 1.1rem;
+  }
+  .nav-links { display: flex; gap: 2.5rem; }
+  .nav-links button {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.72rem; font-weight: 400;
+    letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--fg-dim); background: none; border: none;
+    padding: 0.25rem 0;
+    position: relative;
+    transition: color 0.3s;
+  }
+  .nav-links button::after {
+    content: ''; position: absolute; bottom: -2px; left: 0;
+    height: 1px; width: 0; background: var(--fg);
+    transition: width 0.3s;
+  }
+  .nav-links button:hover, .nav-links button.active { color: var(--fg); }
+  .nav-links button.active::after, .nav-links button:hover::after { width: 100%; }
+  .nav-cta {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase;
+    padding: 0.6rem 1.4rem;
+    border: 1px solid rgba(255,255,255,0.2);
+    border-radius: 100px;
+    background: rgba(255,255,255,0.06);
+    backdrop-filter: blur(12px);
+    color: var(--fg);
+    transition: background 0.3s, border-color 0.3s;
+  }
+  .nav-cta:hover { background: rgba(255,255,255,0.14); border-color: rgba(255,255,255,0.35); }
+
+  /* ── SCROLL CONTAINER ───────────────────── */
+  #scroll-container {
+    position: relative; z-index: 10;
+    display: flex;
+    height: 100vh;
+    overflow-x: auto; overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  #scroll-container::-webkit-scrollbar { display: none; }
+
+  /* ── SECTIONS ───────────────────────────── */
+  section {
+    flex-shrink: 0;
+    width: 100vw; height: 100vh;
+    position: relative;
+    display: flex; align-items: flex-end;
+    padding: 0 3rem 4rem;
+  }
+  section.center { align-items: center; }
+
+  /* ── HERO ───────────────────────────────── */
+  .hero-content { max-width: 780px; }
+  .hero-badge {
+    display: inline-flex; align-items: center; gap: 0.5rem;
+    font-family: 'DM Mono', monospace; font-size: 0.7rem; letter-spacing: 0.1em;
+    text-transform: uppercase; color: var(--fg-dim);
+    border: 1px solid var(--border);
+    background: rgba(255,255,255,0.05);
+    backdrop-filter: blur(8px);
+    padding: 0.45rem 1rem; border-radius: 100px;
+    margin-bottom: 1.75rem;
+    animation: fadeUp 1s 0.2s both;
+  }
+  .hero-badge-dot { width: 6px; height: 6px; background: var(--accent-blue); border-radius: 50%; animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+  @keyframes fadeUp { from{opacity:0;transform:translateY(20px)} to{opacity:1;transform:translateY(0)} }
+
+  h1.hero-title {
+    font-family: 'DM Serif Display', serif;
+    font-size: clamp(3.5rem, 7vw, 7rem);
+    font-weight: 400; line-height: 1.05; letter-spacing: -0.02em;
+    color: var(--fg); margin-bottom: 1.5rem;
+    animation: fadeUp 1s 0.4s both;
+  }
+  h1.hero-title em { font-style: italic; color: var(--fg-dim); }
+
+  .hero-sub {
+    font-size: 1.1rem; line-height: 1.7; color: var(--fg-dim);
+    max-width: 540px; margin-bottom: 2.5rem;
+    animation: fadeUp 1s 0.6s both;
+    font-weight: 400;
+  }
+
+  .hero-actions { display: flex; gap: 1rem; animation: fadeUp 1s 0.8s both; }
+  .btn-primary {
+    font-family: 'DM Mono', monospace; font-size: 0.75rem; letter-spacing: 0.06em;
+    padding: 0.85rem 2rem; border-radius: 100px;
+    background: var(--fg); color: var(--bg); border: none;
+    transition: opacity 0.25s, transform 0.25s;
+  }
+  .btn-primary:hover { opacity: 0.88; transform: translateY(-1px); }
+  .btn-secondary {
+    font-family: 'DM Mono', monospace; font-size: 0.75rem; letter-spacing: 0.06em;
+    padding: 0.85rem 2rem; border-radius: 100px;
+    background: rgba(255,255,255,0.07); color: var(--fg);
+    border: 1px solid rgba(255,255,255,0.18);
+    backdrop-filter: blur(12px);
+    transition: background 0.25s, transform 0.25s;
+  }
+  .btn-secondary:hover { background: rgba(255,255,255,0.13); transform: translateY(-1px); }
+
+  .hero-scroll-hint {
+    position: absolute; bottom: 2.5rem; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 0.75rem;
+    font-family: 'DM Mono', monospace; font-size: 0.65rem; letter-spacing: 0.12em;
+    text-transform: uppercase; color: var(--fg-muted);
+    animation: fadeUp 1s 1.2s both;
+  }
+  .scroll-pip {
+    width: 44px; height: 22px; border-radius: 100px;
+    border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(255,255,255,0.05);
+    backdrop-filter: blur(6px);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .scroll-pip::before {
+    content: ''; width: 6px; height: 6px;
+    background: rgba(255,255,255,0.7); border-radius: 50%;
+    animation: scrollPip 2s infinite ease-in-out;
+  }
+  @keyframes scrollPip { 0%,100%{transform:translateX(-6px)} 50%{transform:translateX(6px)} }
+
+  /* ── PHILOSOPHY ─────────────────────────── */
+  .philosophy-content {
+    max-width: 900px;
+  }
+  .section-label {
+    font-family: 'DM Mono', monospace; font-size: 0.65rem; letter-spacing: 0.15em;
+    text-transform: uppercase; color: var(--fg-muted);
+    margin-bottom: 2rem;
+    display: flex; align-items: center; gap: 1rem;
+  }
+  .section-label::before { content: ''; flex: 0 0 32px; height: 1px; background: var(--fg-muted); }
+
+  h2.section-title {
+    font-family: 'DM Serif Display', serif;
+    font-size: clamp(2.8rem, 5.5vw, 5.5rem);
+    font-weight: 400; line-height: 1.1; letter-spacing: -0.02em;
+    color: var(--fg); margin-bottom: 3rem;
+  }
+  h2.section-title em { font-style: italic; color: var(--fg-dim); }
+
+  .philosophy-lines {
+    display: flex; flex-direction: column; gap: 0.5rem;
+    font-family: 'DM Mono', monospace; font-size: 0.9rem; color: var(--fg-dim);
+    line-height: 2;
+  }
+  .philosophy-lines .highlight { color: var(--fg); font-size: 1rem; }
+
+  /* ── BORDER-GLOW CARDS ──────────────────── */
+  .cards-section { align-items: center; }
+  .cards-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1.25rem;
+    width: 100%;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding-top: 5rem;
+  }
+  .card {
+    --edge-proximity: 0;
+    --cursor-angle: 45deg;
+    --edge-sensitivity: 25;
+    --color-sensitivity: 45;
+    --border-radius: 20px;
+    --glow-padding: 32px;
+    --cone-spread: 22;
+    --card-bg: rgba(12,10,22,0.8);
+    --glow-color: hsl(250deg 80% 80% / 100%);
+    --glow-color-60: hsl(250deg 80% 80% / 60%);
+    --glow-color-50: hsl(250deg 80% 80% / 50%);
+    --glow-color-40: hsl(250deg 80% 80% / 40%);
+    --glow-color-30: hsl(250deg 80% 80% / 30%);
+    --glow-color-20: hsl(250deg 80% 80% / 20%);
+    --glow-color-10: hsl(250deg 80% 80% / 10%);
+    --gradient-one: radial-gradient(at 80% 55%, #b57cf0 0px, transparent 50%);
+    --gradient-two: radial-gradient(at 20% 80%, #4a6cf7 0px, transparent 50%);
+    --gradient-three: radial-gradient(at 10% 10%, #e8944a 0px, transparent 50%);
+    --gradient-four: radial-gradient(at 60% 40%, #7c9cf0 0px, transparent 50%);
+    --gradient-five: radial-gradient(at 85% 85%, #c084fc 0px, transparent 50%);
+    --gradient-six: radial-gradient(at 70% 20%, #f472b6 0px, transparent 50%);
+    --gradient-seven: radial-gradient(at 45% 5%, #38bdf8 0px, transparent 50%);
+    --gradient-base: linear-gradient(#b57cf0 0 100%);
+
+    position: relative; border-radius: var(--border-radius);
+    isolation: isolate;
+    border: 1px solid rgba(255,255,255,0.1);
+    background: var(--card-bg);
+    overflow: visible;
+    padding: 2rem;
+    backdrop-filter: blur(12px);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.2),0 4px 8px rgba(0,0,0,0.15),0 16px 32px rgba(0,0,0,0.12);
+    transition: transform 0.3s cubic-bezier(.22,1,.36,1);
+  }
+  .card:hover { transform: translateY(-3px); }
+
+  .card::before, .card::after, .card > .edge-light {
+    content: ""; position: absolute; inset: 0;
+    border-radius: inherit; transition: opacity 0.25s ease-out; z-index: -1;
+  }
+  .card:not(:hover)::before, .card:not(:hover)::after, .card:not(:hover) > .edge-light {
+    opacity: 0; transition: opacity 0.75s ease-in-out;
+  }
+  .card::before {
+    border: 1px solid transparent;
+    background:
+      linear-gradient(var(--card-bg) 0 100%) padding-box,
+      linear-gradient(rgba(255,255,255,0%) 0 100%) border-box,
+      var(--gradient-one) border-box,
+      var(--gradient-two) border-box,
+      var(--gradient-three) border-box,
+      var(--gradient-four) border-box,
+      var(--gradient-five) border-box,
+      var(--gradient-six) border-box,
+      var(--gradient-seven) border-box,
+      var(--gradient-base) border-box;
+    opacity: calc((var(--edge-proximity) - var(--color-sensitivity)) / (100 - var(--color-sensitivity)));
+    mask-image: conic-gradient(from var(--cursor-angle) at center, black calc(var(--cone-spread)*1%), transparent calc((var(--cone-spread)+15)*1%), transparent calc((100 - var(--cone-spread) - 15)*1%), black calc((100 - var(--cone-spread))*1%));
+  }
+  .card > .edge-light {
+    inset: calc(var(--glow-padding) * -1);
+    pointer-events: none; z-index: 1;
+    mask-image: conic-gradient(from var(--cursor-angle) at center, black 2.5%, transparent 10%, transparent 90%, black 97.5%);
+    opacity: calc((var(--edge-proximity) - var(--edge-sensitivity)) / (100 - var(--edge-sensitivity)));
+    mix-blend-mode: plus-lighter;
+  }
+  .card > .edge-light::before {
+    content: ""; position: absolute;
+    inset: var(--glow-padding); border-radius: inherit;
+    box-shadow:
+      inset 0 0 0 1px var(--glow-color),
+      inset 0 0 6px 0 var(--glow-color-40),
+      inset 0 0 20px 2px var(--glow-color-20),
+      0 0 6px 0 var(--glow-color-40),
+      0 0 20px 2px var(--glow-color-20),
+      0 0 50px 2px var(--glow-color-10);
+  }
+  .card-inner { position: relative; z-index: 1; }
+  .card-number {
+    font-family: 'DM Mono', monospace; font-size: 0.6rem;
+    letter-spacing: 0.15em; color: var(--fg-muted);
+    margin-bottom: 1.25rem;
+    display: flex; align-items: center; gap: 0.75rem;
+  }
+  .card-number::before { content:''; flex: 0 0 24px; height: 1px; background: rgba(255,255,255,0.2); }
+  .card-title {
+    font-family: 'DM Serif Display', serif;
+    font-size: 1.5rem; font-weight: 400;
+    color: var(--fg); margin-bottom: 0.75rem; letter-spacing: -0.01em;
+  }
+  .card-desc {
+    font-size: 0.85rem; line-height: 1.7; color: var(--fg-dim);
+  }
+  .card-tag {
+    display: inline-block; margin-top: 1.25rem;
+    font-family: 'DM Mono', monospace; font-size: 0.6rem;
+    letter-spacing: 0.1em; text-transform: uppercase;
+    color: var(--accent-purple); border: 1px solid rgba(181,124,240,0.25);
+    background: rgba(181,124,240,0.08); padding: 0.3rem 0.7rem; border-radius: 100px;
+  }
+
+  /* ── ARCHITECTURE ───────────────────────── */
+  .arch-content { max-width: 1100px; width: 100%; margin: 0 auto; padding-top: 5rem; }
+  .arch-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 4rem;
+    align-items: start;
+  }
+  .arch-list {
+    display: flex; flex-direction: column; gap: 0.75rem;
+    margin-top: 2rem;
+  }
+  .arch-item {
+    display: flex; align-items: center; gap: 1rem;
+    font-family: 'DM Mono', monospace; font-size: 0.8rem; color: var(--fg-dim);
+    padding: 0.9rem 1.25rem;
+    border: 1px solid rgba(255,255,255,0.07);
+    border-radius: 10px;
+    background: rgba(255,255,255,0.03);
+    backdrop-filter: blur(4px);
+    transition: border-color 0.3s, background 0.3s, color 0.3s;
+  }
+  .arch-item:hover { border-color: rgba(181,124,240,0.3); background: rgba(181,124,240,0.05); color: var(--fg); }
+  .arch-item-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent-purple); flex-shrink: 0; }
+  .arch-right p {
+    font-size: 1rem; line-height: 1.8; color: var(--fg-dim);
+    margin-bottom: 1.5rem;
+  }
+  .arch-right p strong { color: var(--fg); font-weight: 500; }
+
+  /* ── VISION ─────────────────────────────── */
+  .vision-content { max-width: 900px; }
+
+  /* ── CLOSING ────────────────────────────── */
+  .closing-section {
+    align-items: center; justify-content: center;
+    flex-direction: column; text-align: center;
+  }
+  .closing-content { max-width: 640px; }
+  .closing-eyebrow {
+    font-family: 'DM Mono', monospace; font-size: 0.65rem; letter-spacing: 0.15em;
+    text-transform: uppercase; color: var(--fg-muted);
+    margin-bottom: 2rem;
+  }
+  .closing-title {
+    font-family: 'DM Serif Display', serif;
+    font-size: clamp(2.5rem, 5vw, 4.5rem);
+    font-weight: 400; line-height: 1.15; letter-spacing: -0.02em;
+    color: var(--fg); margin-bottom: 1.5rem;
+  }
+  .closing-sub {
+    font-size: 0.95rem; line-height: 1.8; color: var(--fg-dim); margin-bottom: 3rem;
+  }
+  .closing-actions { display: flex; gap: 1rem; justify-content: center; }
+
+  /* ── GRADUAL BLUR ───────────────────────── */
+  .gradual-blur-top, .gradual-blur-bottom {
+    pointer-events: none; position: fixed;
+    left: 0; right: 0; z-index: 20;
+  }
+  .gradual-blur-top { top: 0; height: 100px; }
+  .gradual-blur-bottom { bottom: 0; height: 80px; }
+  .gb-layer {
+    position: absolute; inset: 0;
+  }
+
+  /* ── SCROLL DOTS ────────────────────────── */
+  #scroll-dots {
+    position: fixed; left: 2rem; top: 50%; transform: translateY(-50%);
+    z-index: 50; display: flex; flex-direction: column; gap: 0.75rem;
+  }
+  .dot {
+    width: 5px; height: 5px; border-radius: 50%;
+    background: rgba(255,255,255,0.25);
+    transition: background 0.4s, transform 0.4s;
+  }
+  .dot.active { background: var(--fg); transform: scale(1.5); }
+
+  /* ── REVEAL ANIMATION ───────────────────── */
+  .reveal { opacity: 0; transform: translateY(24px); transition: opacity 0.8s, transform 0.8s; }
+  .reveal.visible { opacity: 1; transform: translateY(0); }
+
+  @media (max-width: 768px) {
+    nav { padding: 1.25rem 1.5rem; }
+    .nav-links { display: none; }
+    section { padding: 0 1.5rem 3rem; }
+    .cards-grid { grid-template-columns: 1fr; overflow-y: auto; }
+    .arch-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Grain overlay -->
+<div id="grain"></div>
+
+<!-- Animated shader canvas background -->
+<canvas id="shader-canvas"></canvas>
+
+<!-- Fluid-glass style cursor -->
+<div id="cursor-outer"><div></div></div>
+<div id="cursor-inner"><div></div></div>
+
+<!-- Gradual blur — top edge -->
+<div class="gradual-blur-top" id="gb-top"></div>
+<!-- Gradual blur — bottom edge -->
+<div class="gradual-blur-bottom" id="gb-bottom"></div>
+
+<!-- Scroll progress dots -->
+<div id="scroll-dots">
+  <div class="dot active" data-section="0"></div>
+  <div class="dot" data-section="1"></div>
+  <div class="dot" data-section="2"></div>
+  <div class="dot" data-section="3"></div>
+  <div class="dot" data-section="4"></div>
+</div>
+
+<!-- Navigation -->
+<nav id="main-nav">
+  <div class="nav-logo">
+    <div class="nav-logo-mark">A</div>
+    Acapulco
+  </div>
+  <div class="nav-links">
+    <button class="nav-btn active" data-section="0">Home</button>
+    <button class="nav-btn" data-section="1">Philosophy</button>
+    <button class="nav-btn" data-section="2">Systems</button>
+    <button class="nav-btn" data-section="3">Architecture</button>
+    <button class="nav-btn" data-section="4">Vision</button>
+  </div>
+  <button class="nav-cta" onclick="scrollTo(4)">Start Building</button>
+</nav>
+
+<!-- Main horizontal scroll container -->
+<div id="scroll-container">
+
+  <!-- ── SECTION 0: HERO ── -->
+  <section id="s0">
+    <div class="hero-content">
+      <div class="hero-badge">
+        <span class="hero-badge-dot"></span>
+        By the team at AriaReply
+      </div>
+      <h1 class="hero-title">
+        Behavior<br/>
+        <em>Infrastructure</em><br/>
+        for AI
+      </h1>
+      <p class="hero-sub">
+        Meticulously crafted behavioral systems and bespoke characterization frameworks for agents, copilots, and AI assistants.
+      </p>
+      <div class="hero-actions">
+        <button class="btn-primary" onclick="scrollTo(2)">Explore Behaviors</button>
+        <button class="btn-secondary" onclick="scrollTo(4)">Start Building</button>
+      </div>
+    </div>
+    <div class="hero-scroll-hint">
+      <div class="scroll-pip"></div>
+      Scroll to explore
+    </div>
+  </section>
+
+  <!-- ── SECTION 1: PHILOSOPHY ── -->
+  <section id="s1" class="center">
+    <div class="philosophy-content">
+      <div class="section-label">Philosophy</div>
+      <h2 class="section-title reveal">
+        Models Think.<br/>
+        <em>Behavior Connects.</em>
+      </h2>
+      <div class="philosophy-lines reveal" style="transition-delay:0.15s">
+        <span>Most AI platforms focus on what a model <span class="highlight">knows.</span></span>
+        <span>Acapulco focuses on how it <span class="highlight">behaves.</span></span>
+        <span>&nbsp;</span>
+        <span>The pauses. The pacing. The initiative.</span>
+        <span>The communication style. The emotional calibration.</span>
+        <span>The ability to remain <span class="highlight">consistent</span> after thousands of interactions.</span>
+        <span>&nbsp;</span>
+        <span>Because users rarely remember the model.</span>
+        <span>They remember how it made them <span class="highlight">feel.</span></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── SECTION 2: BEHAVIORAL SYSTEMS (BorderGlow cards) ── -->
+  <section id="s2" class="center cards-section" style="align-items:center; padding: 0 2.5rem;">
+    <div style="width:100%; max-width:1100px; margin: 0 auto; padding-top: 5.5rem;">
+      <div class="section-label reveal">Behavioral Systems</div>
+      <h2 class="section-title reveal" style="margin-bottom:2rem; font-size: clamp(2.2rem,4vw,4rem);">
+        A Library of <em>Human Dynamics</em>
+      </h2>
+      <div class="cards-grid">
+        <div class="card" data-card>
+          <span class="edge-light"></span>
+          <div class="card-inner">
+            <div class="card-number">01</div>
+            <div class="card-title">Operator Dynamics</div>
+            <div class="card-desc">High-agency behavioral systems designed for execution, coordination, and proactive assistance. Built for those who need results.</div>
+            <div class="card-tag">Autonomous</div>
+          </div>
+        </div>
+        <div class="card" data-card>
+          <span class="edge-light"></span>
+          <div class="card-inner">
+            <div class="card-number">02</div>
+            <div class="card-title">iMessage Native</div>
+            <div class="card-desc">Built specifically for modern messaging environments — natural pacing, conversational rhythm, and platform-aware communication.</div>
+            <div class="card-tag">Platform-native</div>
+          </div>
+        </div>
+        <div class="card" data-card>
+          <span class="edge-light"></span>
+          <div class="card-inner">
+            <div class="card-number">03</div>
+            <div class="card-title">Research Architect</div>
+            <div class="card-desc">Structured analytical behavior optimized for synthesis, deep exploration, and critical thinking. Precision over speed.</div>
+            <div class="card-tag">Analytical</div>
+          </div>
+        </div>
+        <div class="card" data-card>
+          <span class="edge-light"></span>
+          <div class="card-inner">
+            <div class="card-number">04</div>
+            <div class="card-title">Adaptive Intelligence</div>
+            <div class="card-desc">Behavioral systems that dynamically adjust tone, verbosity, and initiative based on context. One assistant, infinite calibrations.</div>
+            <div class="card-tag">Dynamic</div>
+          </div>
+        </div>
+        <div class="card" data-card>
+          <span class="edge-light"></span>
+          <div class="card-inner">
+            <div class="card-number">05</div>
+            <div class="card-title">Concierge</div>
+            <div class="card-desc">White-glove interaction frameworks designed around anticipation, clarity, and attentiveness. Luxury, engineered into behavior.</div>
+            <div class="card-tag">Premium</div>
+          </div>
+        </div>
+        <div class="card" data-card style="--glow-color:hsl(220deg 80% 80% / 100%); --gradient-one:radial-gradient(at 80% 55%,#4a6cf7 0px,transparent 50%);">
+          <span class="edge-light"></span>
+          <div class="card-inner">
+            <div class="card-number">+</div>
+            <div class="card-title">Hundreds More</div>
+            <div class="card-desc">A growing collection of meticulously refined behavioral systems designed for every imaginable use case and domain.</div>
+            <div class="card-tag">Expanding</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── SECTION 3: ARCHITECTURE ── -->
+  <section id="s3" class="center" style="padding: 0 3rem;">
+    <div class="arch-content">
+      <div class="section-label reveal">Technical Architecture</div>
+      <div class="arch-grid">
+        <div>
+          <h2 class="section-title reveal" style="font-size: clamp(2.2rem,4vw,4.2rem); margin-bottom:0;">
+            Designed Like<br/><em>Infrastructure</em>
+          </h2>
+          <div class="arch-list reveal" style="transition-delay:0.2s">
+            <div class="arch-item"><span class="arch-item-dot"></span>Conversational Frameworks</div>
+            <div class="arch-item"><span class="arch-item-dot"></span>Memory Heuristics</div>
+            <div class="arch-item"><span class="arch-item-dot"></span>Response Pacing Logic</div>
+            <div class="arch-item"><span class="arch-item-dot"></span>Initiative Models</div>
+            <div class="arch-item"><span class="arch-item-dot"></span>Emotional Calibration Systems</div>
+            <div class="arch-item"><span class="arch-item-dot"></span>Communication Patterns</div>
+            <div class="arch-item"><span class="arch-item-dot"></span>Platform Adaptations</div>
+            <div class="arch-item"><span class="arch-item-dot"></span>Escalation Logic</div>
+          </div>
+        </div>
+        <div class="arch-right reveal" style="transition-delay:0.3s; padding-top: 1rem;">
+          <p>Acapulco behaviors are <strong>modular, composable, and programmable.</strong> Each behavioral system contains the full stack needed to define how an AI feels to interact with.</p>
+          <p>These systems can be layered, combined, and customized to create assistants that behave <strong>exactly as intended</strong> — not approximately, not generically.</p>
+          <p>Personality as infrastructure. Behavior as a first-class system. <strong>Not an afterthought.</strong></p>
+          <div style="margin-top:2rem; display:flex; gap:1rem; flex-wrap:wrap;">
+            <button class="btn-primary" onclick="scrollTo(4)">Start Building</button>
+            <button class="btn-secondary">View Docs</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── SECTION 4: VISION / CLOSING ── -->
+  <section id="s4" class="center closing-section">
+    <div class="closing-content">
+      <div class="closing-eyebrow reveal">Built by AriaReply — for builders who believe intelligence alone is not enough</div>
+      <h2 class="closing-title reveal" style="transition-delay:0.1s">
+        The Next Frontier<br/>of <em>AI</em>
+      </h2>
+      <p class="closing-sub reveal" style="transition-delay:0.2s">
+        The next generation of AI products will not win because they are marginally smarter. They will win because they communicate better. Because they build trust more effectively. Because they feel <em>intentional</em>.
+      </p>
+      <p class="closing-sub reveal" style="transition-delay:0.3s; margin-top:-1rem;">
+        Acapulco is building the infrastructure layer that makes those experiences possible. A future where behavior is programmable. Where personality is composable.
+      </p>
+      <div class="closing-actions reveal" style="transition-delay:0.4s">
+        <button class="btn-primary">Start Building</button>
+        <button class="btn-secondary">Learn More</button>
+      </div>
+      <div style="margin-top:3rem; font-family:'DM Mono',monospace; font-size:0.62rem; letter-spacing:0.1em; text-transform:uppercase; color:var(--fg-muted);" class="reveal" style="transition-delay:0.5s">
+        Acapulco — Behavior Infrastructure for AI &nbsp;·&nbsp; ariareply.com
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script>
+// ── SHADER BACKGROUND (Swirl + ChromaFlow inspired, pure WebGL) ───────────────
+const canvas = document.getElementById('shader-canvas');
+const gl = canvas.getContext('webgl');
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  if (gl) gl.viewport(0,0,canvas.width,canvas.height);
+}
+resize();
+window.addEventListener('resize', resize);
+
+const vert = `
+  attribute vec2 a_pos;
+  void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }
+`;
+
+const frag = `
+  precision highp float;
+  uniform float u_time;
+  uniform vec2 u_res;
+  uniform vec2 u_mouse;
+
+  vec3 colorA = vec3(0.08, 0.18, 0.72);
+  vec3 colorB = vec3(0.72, 0.38, 0.12);
+  vec3 colorC = vec3(0.38, 0.12, 0.72);
+
+  float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+  float noise(vec2 p){
+    vec2 i=floor(p), f=fract(p);
+    f=f*f*(3.0-2.0*f);
+    float a=hash(i), b=hash(i+vec2(1,0)), c=hash(i+vec2(0,1)), d=hash(i+vec2(1,1));
+    return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
+  }
+  float fbm(vec2 p){
+    float v=0.0,a=0.5;
+    for(int i=0;i<6;i++){v+=a*noise(p);p*=2.1;a*=0.5;}
+    return v;
+  }
+
+  void main(){
+    vec2 uv = (gl_FragCoord.xy - u_res*0.5) / u_res.y;
+    vec2 mouse = (u_mouse - u_res*0.5) / u_res.y;
+    float t = u_time * 0.18;
+
+    // Swirl distortion
+    float angle = atan(uv.y, uv.x) + t * 0.6;
+    float r = length(uv);
+    vec2 swirled = vec2(cos(angle),sin(angle)) * r;
+
+    // FBM noise layers
+    float n1 = fbm(swirled * 1.8 + vec2(t*0.4, t*0.25));
+    float n2 = fbm(swirled * 2.5 - vec2(t*0.22, t*0.38) + n1*0.5);
+    float n3 = fbm(uv * 3.2 + vec2(t*0.3, -t*0.2) + n2*0.4);
+
+    // Mouse influence
+    float mouseDist = length(uv - mouse * 0.3);
+    float mouseInfluence = smoothstep(0.6, 0.0, mouseDist) * 0.4;
+
+    // Color mixing — blue/indigo/orange palette
+    float blend = n2 + mouseInfluence;
+    vec3 col = mix(colorA, colorC, smoothstep(0.2, 0.8, n1));
+    col = mix(col, colorB, smoothstep(0.4, 0.9, n3) * 0.55);
+    col = mix(col, vec3(0.03,0.03,0.1), smoothstep(0.6, 0.0, r*1.2)); // dark center vignette
+
+    // Brightness / contrast
+    col = pow(col, vec3(0.9));
+    col *= 0.75;
+
+    // Dark overlay
+    col = mix(col, vec3(0.03,0.02,0.08), 0.38);
+
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+function compileShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  return s;
+}
+const prog = gl.createProgram();
+gl.attachShader(prog, compileShader(gl.VERTEX_SHADER, vert));
+gl.attachShader(prog, compileShader(gl.FRAGMENT_SHADER, frag));
+gl.linkProgram(prog); gl.useProgram(prog);
+
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
+
+const posLoc = gl.getAttribLocation(prog,'a_pos');
+gl.enableVertexAttribArray(posLoc);
+gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+const uTime = gl.getUniformLocation(prog,'u_time');
+const uRes  = gl.getUniformLocation(prog,'u_res');
+const uMouse= gl.getUniformLocation(prog,'u_mouse');
+
+let mouseX = window.innerWidth/2, mouseY = window.innerHeight/2;
+window.addEventListener('mousemove', e => { mouseX=e.clientX; mouseY=e.clientY; });
+
+let startTime = performance.now();
+function renderGL() {
+  const t = (performance.now() - startTime) / 1000;
+  gl.uniform1f(uTime, t);
+  gl.uniform2f(uRes, canvas.width, canvas.height);
+  gl.uniform2f(uMouse, mouseX, canvas.height - mouseY);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  requestAnimationFrame(renderGL);
+}
+renderGL();
+
+// ── FLUID-GLASS CURSOR ────────────────────────────────────────────────────────
+const cursorOuter = document.getElementById('cursor-outer');
+const cursorInner = document.getElementById('cursor-inner');
+let cx=0,cy=0, tx=0,ty=0;
+
+window.addEventListener('mousemove', e => {
+  tx=e.clientX; ty=e.clientY;
+  const el = e.target;
+  const isHover = el.tagName==='BUTTON'||el.tagName==='A'||
+                  window.getComputedStyle(el).cursor==='pointer';
+  document.body.classList.toggle('cursor-hover', isHover);
+});
+
+function animCursor() {
+  cx += (tx-cx)*0.14;
+  cy += (ty-cy)*0.14;
+  cursorOuter.style.transform=`translate3d(${cx}px,${cy}px,0) translate(-50%,-50%)`;
+  cursorInner.style.transform=`translate3d(${tx}px,${ty}px,0) translate(-50%,-50%)`;
+  requestAnimationFrame(animCursor);
+}
+animCursor();
+
+// ── GRADUAL BLUR ──────────────────────────────────────────────────────────────
+function buildGradualBlur(el, position, count=6, strength=2) {
+  const dir = position==='top' ? 'to bottom' : 'to top';
+  el.style.cssText += '; overflow:hidden;';
+  for(let i=1;i<=count;i++){
+    const p = i/count;
+    const blur = (Math.pow(p,1.6)*count*0.8 + 0.2) * strength;
+    const pct1 = Math.round(((i-1)/count)*100);
+    const pct2 = Math.round((i/count)*100);
+    const pct3 = Math.min(Math.round(((i+1)/count)*100),100);
+    const div = document.createElement('div');
+    div.style.cssText = `
+      position:absolute;inset:0;
+      backdrop-filter:blur(${blur.toFixed(2)}px);
+      -webkit-backdrop-filter:blur(${blur.toFixed(2)}px);
+      mask-image:linear-gradient(${dir},transparent ${pct1}%,black ${pct2}%,black ${pct2}%,transparent ${pct3}%);
+      -webkit-mask-image:linear-gradient(${dir},transparent ${pct1}%,black ${pct2}%,black ${pct2}%,transparent ${pct3}%);
+    `;
+    el.appendChild(div);
+  }
+}
+buildGradualBlur(document.getElementById('gb-top'),'top',7,2.5);
+buildGradualBlur(document.getElementById('gb-bottom'),'bottom',6,2);
+
+// ── HORIZONTAL SCROLL ────────────────────────────────────────────────────────
+const container = document.getElementById('scroll-container');
+const sections = document.querySelectorAll('section');
+const dots = document.querySelectorAll('.dot');
+const navBtns = document.querySelectorAll('.nav-btn');
+let currentSection = 0;
+
+function scrollTo(idx) {
+  currentSection = Math.max(0, Math.min(idx, sections.length-1));
+  container.scrollTo({ left: container.offsetWidth * currentSection, behavior:'smooth' });
+  updateNav();
+}
+window.scrollTo = scrollTo;
+
+function updateNav() {
+  dots.forEach((d,i) => d.classList.toggle('active', i===currentSection));
+  navBtns.forEach((b,i) => b.classList.toggle('active', i===currentSection));
+}
+
+dots.forEach(d => d.addEventListener('click', () => scrollTo(+d.dataset.section)));
+navBtns.forEach(b => b.addEventListener('click', () => scrollTo(+b.dataset.section)));
+
+// Wheel → horizontal
+container.addEventListener('wheel', e => {
+  if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+    e.preventDefault();
+    container.scrollBy({ left: e.deltaY, behavior:'instant' });
+    const w = container.offsetWidth;
+    const newSec = Math.round(container.scrollLeft / w);
+    if(newSec !== currentSection) { currentSection=newSec; updateNav(); }
+  }
+}, { passive:false });
+
+// Scroll event for dot sync
+let scrollRaf;
+container.addEventListener('scroll', () => {
+  if(scrollRaf) return;
+  scrollRaf = requestAnimationFrame(() => {
+    const w = container.offsetWidth;
+    const newSec = Math.round(container.scrollLeft / w);
+    if(newSec !== currentSection && newSec >= 0 && newSec < sections.length) {
+      currentSection = newSec; updateNav();
+    }
+    scrollRaf = undefined;
+  });
+}, { passive:true });
+
+// ── BORDER-GLOW CARDS ────────────────────────────────────────────────────────
+document.querySelectorAll('[data-card]').forEach(card => {
+  card.addEventListener('pointermove', e => {
+    const rect = card.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const cx2 = rect.width/2, cy2 = rect.height/2;
+    const dx = x-cx2, dy = y-cy2;
+    let kx=Infinity, ky=Infinity;
+    if(dx!==0) kx=cx2/Math.abs(dx);
+    if(dy!==0) ky=cy2/Math.abs(dy);
+    const proximity = Math.min(Math.max(1/Math.min(kx,ky),0),1)*100;
+    let angle = Math.atan2(dy,dx)*(180/Math.PI)+90;
+    if(angle<0) angle+=360;
+    card.style.setProperty('--edge-proximity', proximity.toFixed(2));
+    card.style.setProperty('--cursor-angle', `${angle.toFixed(2)}deg`);
+  });
+});
+
+// ── REVEAL ON SECTION ENTER ──────────────────────────────────────────────────
+function revealSection(idx) {
+  const sec = sections[idx];
+  if(!sec) return;
+  sec.querySelectorAll('.reveal').forEach((el,i) => {
+    setTimeout(() => el.classList.add('visible'), i*60);
+  });
+}
+revealSection(0);
+
+const revealObserver = new IntersectionObserver((entries) => {
+  entries.forEach(entry => {
+    if(entry.isIntersecting) {
+      const idx = Array.from(sections).indexOf(entry.target);
+      revealSection(idx);
+    }
+  });
+}, { threshold: 0.3 });
+sections.forEach(s => revealObserver.observe(s));
+
+// Touch support
+let touchStartY=0, touchStartX=0;
+container.addEventListener('touchstart', e => {
+  touchStartX=e.touches[0].clientX; touchStartY=e.touches[0].clientY;
+}, {passive:true});
+container.addEventListener('touchend', e => {
+  const dx = touchStartX - e.changedTouches[0].clientX;
+  const dy = touchStartY - e.changedTouches[0].clientY;
+  if(Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 50) {
+    scrollTo(currentSection + (dx>0?1:-1));
+  }
+}, {passive:true});
+</script>
+</body>
+</html>
